@@ -1,0 +1,215 @@
+# =============================================================================
+# STORY 04 (PHASE 4): DISCOVERY & SELF-SERVICE ESTABLISHMENT URLs
+#
+# Demonstrates:
+# 1. Public identifier discovery (catalogue + search by email, national phone, E.164)
+# 2. Creator establishment URL lifecycle: get-or-create, disable, enable, regenerate, revoke
+# 3. Public self-service establishment via URL token (mbe_...):
+#    resolve -> start -> progress -> submit identifier -> validator challenge/execute
+#    (email_ownership & google_oidc) -> enroll authenticator -> accept terms -> complete
+# 4. Public re-establishment resolution via mbr_... token
+# =============================================================================
+
+@baseUrl = http://localhost:8080/api/v1
+@contentType = application/json
+
+### 4.1 Setup Creator & Membership
+# @name creator
+POST {{baseUrl}}/creators/create
+Content-Type: {{contentType}}
+
+{
+  "name": "Story 04 Org",
+  "initial_key_name": "story04-key"
+}
+
+### 4.2 Create Membership for Self-Service Establishment
+# @name ms
+POST {{baseUrl}}/memberships/create
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "name": "Self-Service Community",
+  "establishment": {
+    "identifiers": [
+      {
+        "category": "email",
+        "validators": [{ "type": "email_syntax" }]
+      },
+      {
+        "category": "phone",
+        "allowed_country_codes": ["NG", "GH"],
+        "validators": [{ "type": "phone_syntax" }]
+      }
+    ]
+  },
+  "authentication": {
+    "authenticators": [
+      { "identifier_key": "email", "authenticator_type": "password" }
+    ]
+  }
+}
+
+### 4.3 Public Discovery: Supported Identifier Types
+POST {{baseUrl}}/discovery/identifiers
+Content-Type: {{contentType}}
+
+{}
+
+### 4.4 Public Discovery: Search Memberships by National Phone + Country Code
+POST {{baseUrl}}/discovery/search
+Content-Type: {{contentType}}
+
+{
+  "category": "phone",
+  "country_code": "NG",
+  "value": "0803 123 4567"
+}
+
+### 4.5 Public Discovery: Search Memberships by E.164 Phone
+POST {{baseUrl}}/discovery/search
+Content-Type: {{contentType}}
+
+{
+  "category": "phone",
+  "value": "+2348031234567"
+}
+
+### 4.6 Creator Generates Establishment URL (idempotent get-or-create)
+# @name estURL
+POST {{baseUrl}}/memberships/establishment-url/get-or-create
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}",
+  "base_url": "https://app.example.com/join"
+}
+
+### 4.7 Disable & Re-enable Establishment URL
+POST {{baseUrl}}/memberships/establishment-url/disable
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}"
+}
+
+### 4.8 Re-enable Establishment URL
+POST {{baseUrl}}/memberships/establishment-url/enable
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}"
+}
+
+### 4.9 Public Resolve Establishment URL (replace mbe_token with token from 4.6)
+@mbeToken = REPLACE_WITH_MBE_TOKEN
+
+POST {{baseUrl}}/public/establish/resolve
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}"
+}
+
+### 4.10 Public Start Self-Service Establishment
+# @name pubStart
+POST {{baseUrl}}/public/establish/start
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}",
+  "initial_identifiers": [
+    {
+      "identifier_key": "email",
+      "value": "joiner@example.com"
+    },
+    {
+      "identifier_key": "phone",
+      "country_code": "GH",
+      "value": "024 123 4567"
+    }
+  ]
+}
+
+### 4.11 Public Get Establishment Progress
+POST {{baseUrl}}/public/establish/progress
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}",
+  "member_id": "{{pubStart.response.body.$.member.id}}"
+}
+
+### 4.12 Public Execute Validators (Email Syntax & Phone Syntax)
+POST {{baseUrl}}/public/establish/validators/execute
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}",
+  "member_id": "{{pubStart.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "validator_type": "email_syntax"
+}
+
+### 4.13 Public Execute Phone Syntax Validator
+POST {{baseUrl}}/public/establish/validators/execute
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}",
+  "member_id": "{{pubStart.response.body.$.member.id}}",
+  "identifier_key": "phone",
+  "validator_type": "phone_syntax"
+}
+
+### 4.14 Public Enroll Password Authenticator
+POST {{baseUrl}}/public/establish/authenticators/enroll
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}",
+  "member_id": "{{pubStart.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "authenticator_type": "password",
+  "password": "SelfServicePassword123!"
+}
+
+### 4.15 Public Complete Self-Service Establishment
+POST {{baseUrl}}/public/establish/complete
+Content-Type: {{contentType}}
+
+{
+  "token": "{{mbeToken}}",
+  "member_id": "{{pubStart.response.body.$.member.id}}"
+}
+
+### 4.16 Regenerate & Revoke Establishment URL
+POST {{baseUrl}}/memberships/establishment-url/regenerate
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}",
+  "base_url": "https://app.example.com/join"
+}
+
+### 4.17 Revoke Establishment URL
+POST {{baseUrl}}/memberships/establishment-url/revoke
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}"
+}
+
+### 4.18 Public Resolve Re-establishment Token (mbr_...)
+POST {{baseUrl}}/public/reestablish/resolve
+Content-Type: {{contentType}}
+
+{
+  "token": "REPLACE_WITH_MBR_TOKEN"
+}

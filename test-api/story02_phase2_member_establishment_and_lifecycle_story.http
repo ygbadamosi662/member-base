@@ -1,0 +1,286 @@
+# =============================================================================
+# STORY 02 (PHASE 2): MEMBER ESTABLISHMENT, IDENTIFIERS & LIFECYCLE
+#
+# Demonstrates:
+# 1. Creator-initiated pending member establishment with multi-country phone
+# 2. Progressive identifier submission, discard, and idempotency
+# 3. Email syntax + email_ownership OTP challenge/verify + phone_syntax
+# 4. Password + TOTP (QR code) enrollment, terms acceptance, and completion
+# 5. Established identifier replacement & historical identifier lookup
+# 6. Lazy re-establishment after terms update + re-establishment URL
+# 7. Administrative suspend, restore, revoke, lifecycle history, and soft delete
+# =============================================================================
+
+@baseUrl = http://localhost:8080/api/v1
+@contentType = application/json
+
+### 2.1 Setup Creator & Membership
+# @name creator
+POST {{baseUrl}}/creators/create
+Content-Type: {{contentType}}
+
+{
+  "name": "Story 02 Org",
+  "initial_key_name": "story02-key"
+}
+
+### 2.2 Create Membership (Email + NG/GH Phone + Password + TOTP)
+# @name ms
+POST {{baseUrl}}/memberships/create
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "name": "Progressive Establishment Tier",
+  "establishment": {
+    "identifiers": [
+      {
+        "category": "email",
+        "validators": [
+          { "type": "email_syntax" },
+          { "type": "email_ownership" }
+        ]
+      },
+      {
+        "category": "phone",
+        "allowed_country_codes": ["NG", "GH"],
+        "validators": [
+          { "type": "phone_syntax" }
+        ]
+      }
+    ]
+  },
+  "authentication": {
+    "authenticators": [
+      { "identifier_key": "email", "authenticator_type": "password" },
+      { "identifier_key": "email", "authenticator_type": "totp" }
+    ]
+  },
+  "contact_identifier_key": "email"
+}
+
+### 2.3 Publish Terms v1
+POST {{baseUrl}}/memberships/terms/publish
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}",
+  "version": "v1",
+  "title": "Terms v1"
+}
+
+### 2.4 Initiate Establishment (supplying Email + Nigerian phone without country code)
+# @name initMember
+POST {{baseUrl}}/establishments/initiate
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}",
+  "initial_identifiers": [
+    {
+      "identifier_key": "email",
+      "value": "alice.story02@example.com"
+    },
+    {
+      "identifier_key": "phone",
+      "country_code": "NG",
+      "value": "0803 123 4567"
+    }
+  ]
+}
+
+### 2.5 Check Progressive Establishment Status
+POST {{baseUrl}}/members/progress
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}"
+}
+
+### 2.6 Execute Phone Syntax Validator (validates +2348031234567 against NG)
+POST {{baseUrl}}/establishments/validators/execute
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "phone",
+  "validator_type": "phone_syntax"
+}
+
+### 2.7 Execute Email Syntax Validator
+POST {{baseUrl}}/establishments/validators/execute
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "validator_type": "email_syntax"
+}
+
+### 2.8 Issue Email Ownership OTP Challenge (delivered via SMTP ChallengeNotifier)
+POST {{baseUrl}}/establishments/validators/challenge
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "validator_type": "email_ownership"
+}
+
+### 2.9 Verify Email Ownership OTP (replace 123456 with delivered OTP)
+POST {{baseUrl}}/establishments/validators/execute
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "validator_type": "email_ownership",
+  "verification_code": "123456"
+}
+
+### 2.10 Enroll Password Authenticator
+POST {{baseUrl}}/establishments/authenticators/enroll
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "authenticator_type": "password",
+  "password": "StrongPassword123!"
+}
+
+### 2.11 Initiate TOTP Enrollment (returns totp_provisioning, otpauth URI & QR code PNG data URL)
+# @name totpInit
+POST {{baseUrl}}/establishments/authenticators/enroll
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "authenticator_type": "totp"
+}
+
+### 2.12 Complete TOTP Enrollment (replace totp_code with 6-digit code from Authenticator)
+POST {{baseUrl}}/establishments/authenticators/enroll
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "email",
+  "authenticator_type": "totp",
+  "totp_secret": "{{totpInit.response.body.$.totp_provisioning}}",
+  "totp_code": "123456"
+}
+
+### 2.13 Accept Terms v1
+POST {{baseUrl}}/establishments/terms/accept
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "terms_version": "v1"
+}
+
+### 2.14 Complete Establishment
+POST {{baseUrl}}/establishments/complete
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}"
+}
+
+### 2.15 Initiate Established Phone Replacement (switch from NG to GH)
+POST {{baseUrl}}/establishments/identifiers/replace/initiate
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "phone",
+  "country_code": "GH",
+  "new_value": "024 123 4567"
+}
+
+### 2.16 Validate Replacement Phone & Complete Replacement
+POST {{baseUrl}}/establishments/validators/execute
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "phone",
+  "validator_type": "phone_syntax"
+}
+
+### 2.17 Complete Identifier Replacement (old NG phone becomes historical)
+POST {{baseUrl}}/establishments/identifiers/replace/complete
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "identifier_key": "phone"
+}
+
+### 2.18 Lookup Member by Historical NG Phone (is_historical_match: true)
+POST {{baseUrl}}/members/lookup
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}",
+  "identifier_key": "phone",
+  "country_code": "NG",
+  "value": "08031234567"
+}
+
+### 2.19 Publish Terms v2 -> Triggers Lazy Re-Establishment
+POST {{baseUrl}}/memberships/terms/publish
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{ms.response.body.$.membership.id}}",
+  "version": "v2",
+  "title": "Updated Terms v2"
+}
+
+### 2.20 Get Re-Establishment URL for Member
+POST {{baseUrl}}/establishments/reestablishment-url
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}",
+  "base_url": "https://app.example.com/reestablish"
+}
+
+### 2.21 Suspend, Restore (requires satisfying v2 first), Revoke & Lifecycle History
+POST {{baseUrl}}/members/suspend
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}"
+}
+
+### 2.22 Retrieve Member Lifecycle History
+POST {{baseUrl}}/members/history
+Authorization: Bearer {{creator.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "member_id": "{{initMember.response.body.$.member.id}}"
+}

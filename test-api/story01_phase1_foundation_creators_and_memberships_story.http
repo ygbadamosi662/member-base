@@ -1,0 +1,252 @@
+# =============================================================================
+# STORY 01 (PHASE 1): FOUNDATION — CREATORS, MEMBERSHIPS, CONFIG & ISOLATION
+#
+# Demonstrates:
+# 1. Public health & centrally managed capability catalogue
+# 2. Creator creation, credential issuance, rotation, and revocation
+# 3. Dual token transport: Authorization: Bearer <key> vs JSON body access_token (VECS-OS)
+# 4. Membership creation with multi-country phone (allowed_country_codes), email,
+#    identity_document, authenticators, credential issuance, and contact identifier
+# 5. Configuration updates, credential config removal, and versioned terms
+# 6. Cross-creator ownership isolation (404), soft-delete, restore, and audit log
+# =============================================================================
+
+@baseUrl = http://localhost:8080/api/v1
+@contentType = application/json
+
+### 1.1 Capability Catalogue (GET)
+GET {{baseUrl}}/catalogue
+
+### 1.2 Capability Catalogue (POST for VECS-OS)
+POST {{baseUrl}}/catalogue
+Content-Type: {{contentType}}
+
+{}
+
+### 1.3 Create Creator A (returns creator, credential, and plaintext api_key once)
+# @name createCreatorA
+POST {{baseUrl}}/creators/create
+Content-Type: {{contentType}}
+
+{
+  "name": "Acme Organization",
+  "initial_key_name": "primary-key"
+}
+
+### 1.4 Create Creator B (for cross-creator isolation verification)
+# @name createCreatorB
+POST {{baseUrl}}/creators/create
+Content-Type: {{contentType}}
+
+{
+  "name": "Rival Organization",
+  "initial_key_name": "rival-key"
+}
+
+### 1.5 Get Authenticated Creator (Bearer header)
+POST {{baseUrl}}/creators/get
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{}
+
+### 1.6 Get Authenticated Creator (VECS-OS POST-with-body access_token)
+POST {{baseUrl}}/creators/get
+Content-Type: {{contentType}}
+
+{
+  "access_token": "{{createCreatorA.response.body.$.api_key}}"
+}
+
+### 1.7 Issue Secondary Creator Credential & Rotate Primary Key
+# @name issueCredA2
+POST {{baseUrl}}/creators/credentials/issue
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "name": "ci-cd-key"
+}
+
+### 1.8 List Creator Credentials
+POST {{baseUrl}}/creators/credentials/list
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{}
+
+### 1.9 Rotate Secondary Credential
+# @name rotateCredA2
+POST {{baseUrl}}/creators/credentials/rotate
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "credential_id": "{{issueCredA2.response.body.$.credential.id}}"
+}
+
+### 1.10 Revoke Rotated Credential
+POST {{baseUrl}}/creators/credentials/revoke
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "credential_id": "{{rotateCredA2.response.body.$.credential.id}}"
+}
+
+### 1.11 Create Membership (multi-country phone + email + BVN + Password/TOTP + Opaque Token)
+# @name createMembership
+POST {{baseUrl}}/memberships/create
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "name": "Acme Gold Membership",
+  "description": "Primary tier for Nigeria and Ghana members",
+  "establishment": {
+    "identifiers": [
+      {
+        "category": "email",
+        "validators": [
+          { "type": "email_syntax" },
+          { "type": "email_ownership" }
+        ]
+      },
+      {
+        "category": "phone",
+        "allowed_country_codes": ["NG", "GH"],
+        "validators": [
+          { "type": "phone_syntax" }
+        ]
+      },
+      {
+        "category": "identity_document",
+        "country_code": "NG",
+        "document_type": "bvn",
+        "validators": [
+          { "type": "document_syntax" }
+        ]
+      }
+    ]
+  },
+  "authentication": {
+    "authenticators": [
+      { "identifier_key": "email", "authenticator_type": "password" },
+      { "identifier_key": "email", "authenticator_type": "totp" }
+    ]
+  },
+  "credential_issuance": {
+    "credential_type": "opaque_access_token",
+    "expiration_seconds": 3600
+  },
+  "contact_identifier_key": "email"
+}
+
+### 1.12 List Memberships (paginated)
+POST {{baseUrl}}/memberships/list
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "limit": 20,
+  "offset": 0
+}
+
+### 1.13 Get Membership & Full Configuration
+POST {{baseUrl}}/memberships/configuration/get
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}"
+}
+
+### 1.14 Update Membership Name & Description
+POST {{baseUrl}}/memberships/update
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}",
+  "name": "Acme Gold Membership v2",
+  "description": "Updated description"
+}
+
+### 1.15 Update Contact Identifier to Phone
+POST {{baseUrl}}/memberships/configuration/contact-identifier/update
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}",
+  "contact_identifier_key": "phone"
+}
+
+### 1.16 Publish Terms v1 and List Terms Versions
+POST {{baseUrl}}/memberships/terms/publish
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}",
+  "version": "v1",
+  "title": "Acme Membership Terms v1",
+  "content_url": "https://acme.example.com/terms/v1",
+  "content_hash": "sha256-v1-placeholder"
+}
+
+### 1.17 List Terms Versions
+POST {{baseUrl}}/memberships/terms/list
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}"
+}
+
+### 1.18 Cross-Creator Isolation: Creator B cannot read Creator A's membership (expects 404)
+POST {{baseUrl}}/memberships/get
+Authorization: Bearer {{createCreatorB.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}"
+}
+
+### 1.19 Soft Delete Membership
+POST {{baseUrl}}/memberships/delete
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}"
+}
+
+### 1.20 Deleted Membership Unavailable via Active Get (expects 404)
+POST {{baseUrl}}/memberships/get
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}"
+}
+
+### 1.21 Restore Soft-Deleted Membership
+POST {{baseUrl}}/memberships/restore
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}"
+}
+
+### 1.22 Inspect Immutable Audit Events
+POST {{baseUrl}}/memberships/audit-events/list
+Authorization: Bearer {{createCreatorA.response.body.$.api_key}}
+Content-Type: {{contentType}}
+
+{
+  "membership_id": "{{createMembership.response.body.$.membership.id}}",
+  "limit": 50,
+  "offset": 0
+}
