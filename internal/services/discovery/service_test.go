@@ -109,10 +109,16 @@ func TestDiscoveryServiceResponsesAndAuditPrivacy(t *testing.T) {
 		t.Fatalf("expected 1 phone discovery match (E.164), got %+v err=%v", phoneDiscE164, err)
 	}
 
-	// Verify discovery audit never stores plaintext email or phone
+	// Custom identifier discovery (case-preserving)
+	customDisc, err := svc.DiscoverMembershipsWithCustom(ctx, models.IdentifierCategoryCustom, "", "", "vecs_participant_id", "VECS-Part-001")
+	if err != nil || !customDisc.Matched || len(customDisc.Matches) != 1 {
+		t.Fatalf("expected 1 custom discovery match, got %+v err=%v", customDisc, err)
+	}
+
+	// Verify discovery audit never stores plaintext email, phone, or custom value
 	for _, ev := range auditStore.events {
 		for _, v := range ev.Metadata {
-			if s, ok := v.(string); ok && (s == "nobody@example.com" || s == "alice@example.com" || s == "+2348031234567") {
+			if s, ok := v.(string); ok && (s == "nobody@example.com" || s == "alice@example.com" || s == "+2348031234567" || s == "VECS-Part-001") {
 				t.Fatalf("discovery audit leaked personal identifier value %q", s)
 			}
 		}

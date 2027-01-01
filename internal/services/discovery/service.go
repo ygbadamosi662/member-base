@@ -33,12 +33,22 @@ func (s *Service) DiscoverMemberships(
 	category models.IdentifierCategory,
 	countryCode, documentType, value string,
 ) (models.DiscoveryResponse, error) {
+	return s.DiscoverMembershipsWithCustom(ctx, category, countryCode, documentType, "", value)
+}
+
+// DiscoverMembershipsWithCustom searches across all active memberships for established members matching
+// the supplied identifier type, optional custom_key, and value. It never creates members or merges memberships.
+func (s *Service) DiscoverMembershipsWithCustom(
+	ctx context.Context,
+	category models.IdentifierCategory,
+	countryCode, documentType, customKey, value string,
+) (models.DiscoveryResponse, error) {
 	var key string
 	var err error
 	if category == models.IdentifierCategoryPhone {
 		key, err = models.CanonicalIdentifierKey(category, "", "")
 	} else {
-		key, err = models.CanonicalIdentifierKey(category, countryCode, documentType)
+		key, err = models.CanonicalIdentifierKeyWithCustom(category, countryCode, documentType, customKey)
 	}
 	if err != nil {
 		return models.DiscoveryResponse{}, err

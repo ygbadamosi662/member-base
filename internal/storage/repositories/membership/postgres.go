@@ -277,12 +277,15 @@ func (r *MembershipRepository) replaceEstablishmentConfigPostgres(ctx context.Co
 		if err != nil {
 			return fmt.Errorf("marshal allowed_country_codes: %w", err)
 		}
-		var cc, dt *string
+		var cc, dt, ck *string
 		if idReq.CountryCode != "" {
 			cc = &idReq.CountryCode
 		}
 		if idReq.DocumentType != "" {
 			dt = &idReq.DocumentType
+		}
+		if idReq.CustomKey != "" {
+			ck = &idReq.CustomKey
 		}
 		reqID := idReq.ID
 		if reqID == "" {
@@ -290,9 +293,9 @@ func (r *MembershipRepository) replaceEstablishmentConfigPostgres(ctx context.Co
 		}
 		if _, err := exec.Exec(ctx, `
 			INSERT INTO membership_identifier_requirements (
-				id, membership_id, identifier_key, category, country_code, document_type, allowed_country_codes, validators
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, reqID, membershipID, idReq.IdentifierKey, string(idReq.Category), cc, dt, countriesJSON, valJSON); err != nil {
+				id, membership_id, identifier_key, category, country_code, document_type, custom_key, allowed_country_codes, validators
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`, reqID, membershipID, idReq.IdentifierKey, string(idReq.Category), cc, dt, ck, countriesJSON, valJSON); err != nil {
 			return repositories.MapPGError("insert identifier requirement", err)
 		}
 	}
@@ -328,7 +331,7 @@ func (r *MembershipRepository) getEstablishmentConfigPostgres(ctx context.Contex
 	exec := dbs.GetExecutor(ctx, pool)
 
 	rows, err := exec.Query(ctx, `
-		SELECT id, membership_id, identifier_key, category, country_code, document_type, allowed_country_codes, validators, created_at, updated_at
+		SELECT id, membership_id, identifier_key, category, country_code, document_type, custom_key, allowed_country_codes, validators, created_at, updated_at
 		FROM membership_identifier_requirements
 		WHERE membership_id = $1
 		ORDER BY created_at ASC, identifier_key ASC
@@ -342,10 +345,10 @@ func (r *MembershipRepository) getEstablishmentConfigPostgres(ctx context.Contex
 	for rows.Next() {
 		var req models.IdentifierRequirement
 		var cat string
-		var cc, dt *string
+		var cc, dt, ck *string
 		var countriesJSON, valJSON []byte
 		if err := rows.Scan(
-			&req.ID, &req.MembershipID, &req.IdentifierKey, &cat, &cc, &dt, &countriesJSON, &valJSON, &req.CreatedAt, &req.UpdatedAt,
+			&req.ID, &req.MembershipID, &req.IdentifierKey, &cat, &cc, &dt, &ck, &countriesJSON, &valJSON, &req.CreatedAt, &req.UpdatedAt,
 		); err != nil {
 			return models.EstablishmentConfig{}, fmt.Errorf("scan identifier requirement: %w", err)
 		}
@@ -355,6 +358,9 @@ func (r *MembershipRepository) getEstablishmentConfigPostgres(ctx context.Contex
 		}
 		if dt != nil {
 			req.DocumentType = *dt
+		}
+		if ck != nil {
+			req.CustomKey = *ck
 		}
 		if len(countriesJSON) > 0 {
 			if err := json.Unmarshal(countriesJSON, &req.AllowedCountryCodes); err != nil {

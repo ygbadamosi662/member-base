@@ -28,12 +28,13 @@ func (h *DiscoveryHandler) Search(c *fiber.Ctx) error {
 		Category     models.IdentifierCategory `json:"category"`
 		CountryCode  string                    `json:"country_code"`
 		DocumentType string                    `json:"document_type"`
+		CustomKey    string                    `json:"custom_key"`
 		Value        string                    `json:"value"`
 	}
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{Error: "bad_request", Message: "Invalid JSON request body"})
 	}
-	res, err := h.svc.DiscoverMemberships(c.UserContext(), req.Category, req.CountryCode, req.DocumentType, req.Value)
+	res, err := h.svc.DiscoverMembershipsWithCustom(c.UserContext(), req.Category, req.CountryCode, req.DocumentType, req.CustomKey, req.Value)
 	if err != nil {
 		return WriteError(c, err)
 	}

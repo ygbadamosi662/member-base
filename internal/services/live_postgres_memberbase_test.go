@@ -676,6 +676,55 @@ func TestLivePostgresMemberBaseFoundation(t *testing.T) {
 		t.Fatalf("expected google_oidc task succeeded via HTTP, got %+v", pubGoogleTask)
 	}
 
+	// 11. Custom identifier (custom:vecs_participant_id) end-to-end in live DB + discovery HTTP
+	customCfg, err := svcs.Membership.CreateMembership(ctx, crA.ID, membership.CreateInput{
+		Name: "Live Custom Identifier",
+		Establishment: models.EstablishmentConfig{
+			Identifiers: []models.IdentifierRequirement{
+				{Category: models.IdentifierCategoryCustom, CustomKey: "vecs_participant_id", Validators: []models.ValidatorConfig{{Type: models.ValidatorCustomExternal}}},
+			},
+		},
+		Authentication: &models.AuthenticationConfig{
+			Authenticators: []models.AuthenticatorRequirement{
+				{IdentifierKey: "custom:vecs_participant_id", AuthenticatorType: models.AuthenticatorCustomExternal},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateMembership custom: %v", err)
+	}
+	custVal := "VECS-LIVE-" + crA.ID[:8]
+	cm, _, err := svcs.Establishment.InitiateEstablishment(ctx, crA.ID, customCfg.Membership.ID, []establishment.InitialIdentifierInput{
+		{IdentifierKey: "custom:vecs_participant_id", Value: custVal},
+	})
+	if err != nil {
+		t.Fatalf("InitiateEstablishment custom: %v", err)
+	}
+	if _, err := svcs.Establishment.ExecuteValidator(ctx, crA.ID, cm.ID, "custom:vecs_participant_id", models.ValidatorCustomExternal, establishment.ValidatorInput{ExternalOutcome: "succeeded"}, models.ActorTypeMember); err != nil {
+		t.Fatalf("ExecuteValidator custom: %v", err)
+	}
+	if _, err := svcs.Establishment.EnrollAuthenticator(ctx, crA.ID, cm.ID, establishment.EnrollAuthenticatorInput{
+		IdentifierKey: "custom:vecs_participant_id", AuthenticatorType: models.AuthenticatorCustomExternal, ExternalOutcome: "succeeded",
+	}); err != nil {
+		t.Fatalf("EnrollAuthenticator custom: %v", err)
+	}
+	if _, _, err := svcs.Establishment.CompleteEstablishment(ctx, crA.ID, cm.ID); err != nil {
+		t.Fatalf("CompleteEstablishment custom: %v", err)
+	}
+	discCustomResp := doPost("/api/v1/discovery/search", "", map[string]any{
+		"category":   "custom",
+		"custom_key": "vecs_participant_id",
+		"value":      custVal,
+	})
+	if discCustomResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/discovery/search custom: expected 200, got %d", discCustomResp.StatusCode)
+	}
+	var discCustomBody models.DiscoveryResponse
+	_ = json.NewDecoder(discCustomResp.Body).Decode(&discCustomBody)
+	if !discCustomBody.Matched || len(discCustomBody.Matches) != 1 || discCustomBody.Matches[0].MembershipID != customCfg.Membership.ID {
+		t.Fatalf("expected custom discovery match in live DB, got %+v", discCustomBody)
+	}
+
 	// Verify no plaintext establishment URL token appears in audit_events
 	var leakedCount int
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM audit_events WHERE strpos(metadata::text, 'mbe_') > 0`).Scan(&leakedCount); err != nil {

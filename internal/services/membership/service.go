@@ -605,7 +605,7 @@ func validateEstablishmentConfig(membershipID string, cfg models.EstablishmentCo
 	normalized := make([]models.IdentifierRequirement, 0, len(cfg.Identifiers))
 
 	for _, req := range cfg.Identifiers {
-		key, err := models.CanonicalIdentifierKey(req.Category, req.CountryCode, req.DocumentType)
+		key, err := models.CanonicalIdentifierKeyWithCustom(req.Category, req.CountryCode, req.DocumentType, req.CustomKey)
 		if err != nil {
 			return nil, err
 		}
@@ -640,6 +640,19 @@ func validateEstablishmentConfig(membershipID string, cfg models.EstablishmentCo
 		if req.Category == models.IdentifierCategoryIdentityDocument {
 			req.CountryCode = strings.ToUpper(strings.TrimSpace(req.CountryCode))
 			req.DocumentType = strings.ToLower(strings.TrimSpace(req.DocumentType))
+		}
+		if req.Category == models.IdentifierCategoryCustom {
+			req.CustomKey = strings.ToLower(strings.TrimSpace(req.CustomKey))
+			hasCustomValidator := false
+			for _, v := range req.Validators {
+				if v.Type == models.ValidatorCustomExternal {
+					hasCustomValidator = true
+					break
+				}
+			}
+			if !hasCustomValidator {
+				return nil, fmt.Errorf("%w: custom identifier %q requires the custom_external validator", models.ErrValidation, key)
+			}
 		}
 		normalized = append(normalized, req)
 	}

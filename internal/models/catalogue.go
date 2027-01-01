@@ -17,6 +17,7 @@ const (
 	IdentifierCategoryIdentityDocument IdentifierCategory = "identity_document"
 	IdentifierCategoryMembership       IdentifierCategory = "membership"
 	IdentifierCategoryGoogleAccount    IdentifierCategory = "google_account"
+	IdentifierCategoryCustom           IdentifierCategory = "custom"
 )
 
 // ValidatorType represents a MemberBase-owned identifier validator.
@@ -78,6 +79,7 @@ type IdentifierSpec struct {
 	Category               IdentifierCategory   `json:"category"`
 	SupportsAllowedCountry bool                 `json:"supports_allowed_country_codes,omitempty"`
 	RequiresCountryDoc     bool                 `json:"requires_country_and_document_type"`
+	RequiresCustomKey      bool                 `json:"requires_custom_key,omitempty"`
 	SupportedValidators    []ValidatorType      `json:"supported_validators"`
 	SupportedAuths         []AuthenticatorType  `json:"supported_authenticators"`
 	NotificationChannel    *NotificationChannel `json:"notification_channel,omitempty"`
@@ -173,6 +175,17 @@ var (
 			},
 			NotificationChannel: nil,
 		},
+		IdentifierCategoryCustom: {
+			Category:          IdentifierCategoryCustom,
+			RequiresCustomKey: true,
+			SupportedValidators: []ValidatorType{
+				ValidatorCustomExternal,
+			},
+			SupportedAuths: []AuthenticatorType{
+				AuthenticatorCustomExternal,
+			},
+			NotificationChannel: nil,
+		},
 	}
 
 	supportedAuthenticators = map[AuthenticatorType]struct{}{
@@ -193,6 +206,7 @@ func GetCatalogue() Catalogue {
 		IdentifierCategoryIdentityDocument,
 		IdentifierCategoryMembership,
 		IdentifierCategoryGoogleAccount,
+		IdentifierCategoryCustom,
 	}
 	ids := make([]IdentifierSpec, 0, len(order))
 	for _, cat := range order {
@@ -213,6 +227,11 @@ func GetCatalogue() Catalogue {
 
 // CanonicalIdentifierKey builds and validates the canonical key for an identifier requirement.
 func CanonicalIdentifierKey(category IdentifierCategory, countryCode, documentType string) (string, error) {
+	return CanonicalIdentifierKeyWithCustom(category, countryCode, documentType, "")
+}
+
+// CanonicalIdentifierKeyWithCustom builds and validates the canonical key for an identifier requirement, including custom_key.
+func CanonicalIdentifierKeyWithCustom(category IdentifierCategory, countryCode, documentType, customKey string) (string, error) {
 	spec, ok := supportedIdentifiers[category]
 	if !ok {
 		return "", fmt.Errorf("%w: unsupported identifier category %q", ErrValidation, category)
@@ -226,10 +245,23 @@ func CanonicalIdentifierKey(category IdentifierCategory, countryCode, documentTy
 		if !docTypeRegex.MatchString(dt) {
 			return "", fmt.Errorf("%w: identity_document requires a valid lowercase document_type", ErrValidation)
 		}
+		if strings.TrimSpace(customKey) != "" {
+			return "", fmt.Errorf("%w: identity_document must not specify custom_key", ErrValidation)
+		}
 		return fmt.Sprintf("%s:%s:%s", category, cc, dt), nil
 	}
-	if strings.TrimSpace(countryCode) != "" || strings.TrimSpace(documentType) != "" {
-		return "", fmt.Errorf("%w: identifier category %q must not specify country_code or document_type", ErrValidation, category)
+	if spec.RequiresCustomKey {
+		ck := strings.ToLower(strings.TrimSpace(customKey))
+		if !docTypeRegex.MatchString(ck) {
+			return "", fmt.Errorf("%w: custom identifier requires a valid lowercase custom_key (e.g. stripe_customer_id)", ErrValidation)
+		}
+		if strings.TrimSpace(countryCode) != "" || strings.TrimSpace(documentType) != "" {
+			return "", fmt.Errorf("%w: custom identifier must not specify country_code or document_type", ErrValidation)
+		}
+		return fmt.Sprintf("%s:%s", category, ck), nil
+	}
+	if strings.TrimSpace(countryCode) != "" || strings.TrimSpace(documentType) != "" || strings.TrimSpace(customKey) != "" {
+		return "", fmt.Errorf("%w: identifier category %q must not specify country_code, document_type, or custom_key", ErrValidation, category)
 	}
 	return string(category), nil
 }

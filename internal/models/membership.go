@@ -31,6 +31,7 @@ type IdentifierRequirement struct {
 	Category            IdentifierCategory `json:"category"`
 	CountryCode         string             `json:"country_code,omitempty"`
 	DocumentType        string             `json:"document_type,omitempty"`
+	CustomKey           string             `json:"custom_key,omitempty"`
 	AllowedCountryCodes []string           `json:"allowed_country_codes,omitempty"`
 	Validators          []ValidatorConfig  `json:"validators"`
 	CreatedAt     time.Time          `json:"created_at,omitempty"`

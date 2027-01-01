@@ -1044,3 +1044,56 @@ func TestPhoneCountryRegionsAndValidatorEdgeCases(t *testing.T) {
 		t.Fatalf("expected verification_failed for subject mismatch, got %+v err=%v", task, err)
 	}
 }
+
+func TestCustomIdentifiersEstablishmentAndCasePreservation(t *testing.T) {
+	ctx := context.Background()
+	msSvc, estSvc, memSvc, _ := setupPhase2Services()
+	creatorID := "creator-custom"
+
+	cfg, err := msSvc.CreateMembership(ctx, creatorID, membership.CreateInput{
+		Name: "Custom External IDs",
+		Establishment: models.EstablishmentConfig{
+			Identifiers: []models.IdentifierRequirement{
+				{Category: models.IdentifierCategoryCustom, CustomKey: "vecs_participant_id", Validators: []models.ValidatorConfig{{Type: models.ValidatorCustomExternal}}},
+				{Category: models.IdentifierCategoryCustom, CustomKey: "stripe_customer_id", Validators: []models.ValidatorConfig{{Type: models.ValidatorCustomExternal}}},
+			},
+		},
+		Authentication: &models.AuthenticationConfig{
+			Authenticators: []models.AuthenticatorRequirement{
+				{IdentifierKey: "custom:vecs_participant_id", AuthenticatorType: models.AuthenticatorCustomExternal},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateMembership custom: %v", err)
+	}
+
+	m, _, err := estSvc.InitiateEstablishment(ctx, creatorID, cfg.Membership.ID, []establishment.InitialIdentifierInput{
+		{IdentifierKey: "custom:vecs_participant_id", Value: "VECS-Part-001"},
+		{IdentifierKey: "custom:stripe_customer_id", Value: "cus_ABC123"},
+	})
+	if err != nil {
+		t.Fatalf("InitiateEstablishment custom: %v", err)
+	}
+	if task, err := estSvc.ExecuteValidator(ctx, creatorID, m.ID, "custom:vecs_participant_id", models.ValidatorCustomExternal, establishment.ValidatorInput{ExternalOutcome: "succeeded"}, models.ActorTypeMember); err != nil || task.Status != models.ValidationTaskSucceeded {
+		t.Fatalf("custom validator 1 failed: %+v err=%v", task, err)
+	}
+	if task, err := estSvc.ExecuteValidator(ctx, creatorID, m.ID, "custom:stripe_customer_id", models.ValidatorCustomExternal, establishment.ValidatorInput{ExternalOutcome: "succeeded"}, models.ActorTypeMember); err != nil || task.Status != models.ValidationTaskSucceeded {
+		t.Fatalf("custom validator 2 failed: %+v err=%v", task, err)
+	}
+	if _, err := estSvc.EnrollAuthenticator(ctx, creatorID, m.ID, establishment.EnrollAuthenticatorInput{
+		IdentifierKey: "custom:vecs_participant_id", AuthenticatorType: models.AuthenticatorCustomExternal, ExternalOutcome: "succeeded",
+	}); err != nil {
+		t.Fatalf("EnrollAuthenticator custom_external: %v", err)
+	}
+	if _, _, err := estSvc.CompleteEstablishment(ctx, creatorID, m.ID); err != nil {
+		t.Fatalf("CompleteEstablishment custom: %v", err)
+	}
+	// Lookup is case-sensitive for custom identifiers
+	if _, err := memSvc.LookupByIdentifier(ctx, creatorID, cfg.Membership.ID, "custom:vecs_participant_id", "", "vecs-part-001"); !errors.Is(err, models.ErrNotFound) {
+		t.Fatalf("expected case-sensitive ErrNotFound for lowercase custom value, got %v", err)
+	}
+	if res, err := memSvc.LookupByIdentifier(ctx, creatorID, cfg.Membership.ID, "custom:vecs_participant_id", "", "VECS-Part-001"); err != nil || res.Member.ID != m.ID {
+		t.Fatalf("expected exact-case custom lookup match, got %+v err=%v", res, err)
+	}
+}

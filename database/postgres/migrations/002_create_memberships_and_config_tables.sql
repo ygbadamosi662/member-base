@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS membership_identifier_requirements (
     category VARCHAR(100) NOT NULL,
     country_code VARCHAR(8),
     document_type VARCHAR(100),
+    custom_key VARCHAR(100),
     allowed_country_codes JSONB NOT NULL DEFAULT '[]'::jsonb,
     validators JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

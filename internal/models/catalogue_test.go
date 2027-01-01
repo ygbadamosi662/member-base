@@ -34,6 +34,15 @@ func TestCanonicalIdentifierKey(t *testing.T) {
 	if _, err := models.ValidateAllowedCountryCodes([]string{"ZZ"}); err == nil {
 		t.Fatal("expected error for invalid region ZZ")
 	}
+	if key, err := models.CanonicalIdentifierKeyWithCustom(models.IdentifierCategoryCustom, "", "", "Stripe_Customer_ID"); err != nil || key != "custom:stripe_customer_id" {
+		t.Fatalf("expected custom:stripe_customer_id, got %q err=%v", key, err)
+	}
+	if _, err := models.CanonicalIdentifierKeyWithCustom(models.IdentifierCategoryCustom, "", "", ""); err == nil {
+		t.Fatal("expected error when custom omits custom_key")
+	}
+	if _, err := models.CanonicalIdentifierKeyWithCustom(models.IdentifierCategoryEmail, "", "", "my_email"); err == nil {
+		t.Fatal("expected error when email specifies custom_key")
+	}
 }
 
 func TestSanitizeAuditMetadata(t *testing.T) {
